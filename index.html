@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>科氏力與慣性振盪 Coriolis &amp; Inertial Oscillation</title>
+<style>
+:root{--bg:#0d1420;--panel:#16202f;--panel2:#1d2a3d;--ink:#eaf2fb;--mut:#9db4c8;--acc:#ffb35c;--cyn:#38bdf8;--grn:#4ade80;--line:#2a3c52}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:linear-gradient(180deg,#080d16,var(--bg));color:var(--ink);line-height:1.55}
+header{padding:22px 16px 6px;max-width:1120px;margin:auto}
+h1{margin:0;font-size:clamp(24px,5vw,38px)}.sub{color:var(--mut);margin:6px 0 0}
+main{max-width:1120px;margin:auto;padding:14px 16px 30px;display:grid;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.grid{display:grid;gap:16px}@media(min-width:900px){.grid{grid-template-columns:1.3fr 1fr}}
+h2{margin:0 0 10px;font-size:19px}h3{margin:14px 0 6px;font-size:16px}
+canvas{width:100%;height:auto;display:block;background:#0f1928;border:1px solid var(--line);border-radius:10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;font-size:14px}
+button:hover,button.on{border-color:var(--acc);color:var(--acc)}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
+.stat .v{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}.stat .k{color:var(--mut);font-size:13px}
+label{display:block;font-size:14px;color:var(--mut);margin-top:12px}
+label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--mut);font-size:14px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.note{color:var(--mut);font-size:13.5px}.warn{color:var(--acc)}
+footer{max-width:1120px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌀 科氏力與慣性振盪</h1>
+<p class="sub">Coriolis &amp; Inertial Oscillation — f 平面上的粒子軌跡：慣性圓、緯度相依的偏轉，同步呈現旋轉座標系與慣性座標系（示意變換）。</p>
+</header>
+<main>
+<div class="grid">
+<section class="card">
+<h2>雙座標系軌跡</h2>
+<canvas id="stage" width="880" height="560" aria-label="慣性振盪軌跡"></canvas>
+<p class="note">左：地球旋轉座標系（東 x、北 y）— 無外力時粒子走慣性圓，北半球順時針、南半球逆時針。右：慣性座標系<span class="warn">示意</span>（將座標以 Ω·sinφ = f/2 旋轉變換，f 平面近似下的示意呈現，非精確慣性軌跡）。格線間距依軌跡尺度自動調整，單位 km。</p>
+<div class="btns">
+<button id="btnPlay" class="on">⏸ 暫停</button>
+<button id="btnReset">↺ 重置軌跡</button>
+</div>
+</section>
+<section class="card">
+<h2>參數與診斷</h2>
+<div class="big">
+<div class="stat"><div class="v" id="rF">–</div><div class="k">f（×10⁻⁵ s⁻¹）</div></div>
+<div class="stat"><div class="v" id="rPeriod">–</div><div class="k">慣性週期（小時）</div></div>
+<div class="stat"><div class="v" id="rRadius">–</div><div class="k">慣性圓半徑（km）</div></div>
+<div class="stat"><div class="v" id="rTime">0.0</div><div class="k">模擬時間（小時）</div></div>
+</div>
+<label>緯度 φ（°，負值為南半球）<b id="vLat"></b></label>
+<input type="range" id="inLat" min="-90" max="90" step="1" value="45">
+<label>初始速率（m/s，向東）<b id="vSpeed"></b></label>
+<input type="range" id="inSpeed" min="1" max="30" step="1" value="10">
+<label>地轉風 Ug（m/s，向東；0 = 純慣性振盪）<b id="vUg"></b></label>
+<input type="range" id="inUg" min="-15" max="15" step="1" value="0">
+<label>動畫速度（模擬小時／秒）<b id="vRate"></b></label>
+<input type="range" id="inRate" min="0.2" max="6" step="0.2" value="1.6">
+<label class="chk"><input type="checkbox" id="inDrag"> 線性摩擦拖曳（Ekman 式衰減，r = 1／天，示意）</label>
+<div class="btns" id="presets">
+<button data-lat="90">北極 90°</button>
+<button data-lat="45" class="on">中緯度 45°N</button>
+<button data-lat="30">30°N</button>
+<button data-lat="0">赤道 0°</button>
+<button data-lat="-45">45°S</button>
+</div>
+<p class="note">運動方程（f 平面，RK4 積分）：du/dt = f(v−Vg) − r·u，dv/dt = −f(u−Ug) − r·v，其中 f = 2Ω sinφ、Ω = 7.2921×10⁻⁵ rad/s。無摩擦、無氣壓梯度（Ug=Vg=0）時速率守恆，軌跡為半徑 R = V/|f|、週期 T = 2π/|f| 的慣性圓；有地轉風時粒子繞地轉流動振盪並隨之漂移。赤道 f = 0，無偏轉、直線運動（教學模型，忽略 β 效應與球面幾何）。</p>
+<p class="note" id="dirNote"></p>
+</section>
+</div>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途之教學模型，採 f 平面近似並忽略 β 效應、地形與真實氣壓場，慣性座標系畫面為示意變換，不得作為航海、航空或氣象作業決策依據。</p>
+</footer>
+<script>
+"use strict";
+var OMEGA=7.2921e-5; // rad/s
+function coriolisF(latDeg){return 2*OMEGA*Math.sin(latDeg*Math.PI/180);}
+function inertialPeriodHours(latDeg){
+  var f=Math.abs(coriolisF(latDeg));
+  return f<1e-12?Infinity:(2*Math.PI/f)/3600;
+}
+function inertialRadiusKm(speed,latDeg){
+  var f=Math.abs(coriolisF(latDeg));
+  return f<1e-12?Infinity:(speed/f)/1000;
+}
+// state {x,y km; u,v m/s}; opts {lat,Ug,Vg,dragPerDay}
+function deriv(s,o){
+  var f=coriolisF(o.lat), r=(o.dragPerDay||0)/86400;
+  return {dx:s.u/1000, dy:s.v/1000,
+          du:f*(s.v-(o.Vg||0))-r*s.u,
+          dv:-f*(s.u-(o.Ug||0))-r*s.v};
+}
+function rk4Step(s,dt,o){
+  function add(a,k,h){return {x:a.x+k.dx*h,y:a.y+k.dy*h,u:a.u+k.du*h,v:a.v+k.dv*h};}
+  var k1=deriv(s,o),k2=deriv(add(s,k1,dt/2),o),k3=deriv(add(s,k2,dt/2),o),k4=deriv(add(s,k3,dt),o);
+  return {x:s.x+dt*(k1.dx+2*k2.dx+2*k3.dx+k4.dx)/6,
+          y:s.y+dt*(k1.dy+2*k2.dy+2*k3.dy+k4.dy)/6,
+          u:s.u+dt*(k1.du+2*k2.du+2*k3.du+k4.du)/6,
+          v:s.v+dt*(k1.dv+2*k2.dv+2*k3.dv+k4.dv)/6};
+}
+function simulate(opts,hours,dt){
+  dt=dt||60; var s={x:0,y:0,u:opts.u0||0,v:opts.v0||0},pts=[{t:0,x:0,y:0,u:s.u,v:s.v}],n=Math.round(hours*3600/dt),i;
+  for(i=1;i<=n;i++){s=rk4Step(s,dt,opts);pts.push({t:i*dt/3600,x:s.x,y:s.y,u:s.u,v:s.v});}
+  return pts;
+}
+// schematic inertial-frame coordinates: rotate by (f/2)*t
+function toInertial(x,y,latDeg,tHours){
+  var th=(coriolisF(latDeg)/2)*tHours*3600,c=Math.cos(th),sn=Math.sin(th);
+  return {x:x*c-y*sn,y:x*sn+y*c};
+}
+function $(id){return document.getElementById(id);}
+var sim=null,playing=true,lastTs=null;
+function params(){
+  return {lat:+$("inLat").value,speed:+$("inSpeed").value,Ug:+$("inUg").value,
+    rate:+$("inRate").value,drag:$("inDrag").checked?1:0};
+}
+function reset(){
+  var p=params();
+  sim={t:0,s:{x:0,y:0,u:p.speed,v:0},trail:[{t:0,x:0,y:0}]};
+  updateReadouts();draw();
+}
+function updateReadouts(){
+  var p=params(),f=coriolisF(p.lat);
+  $("vLat").textContent=p.lat+"°";$("vSpeed").textContent=p.speed;
+  $("vUg").textContent=p.Ug;$("vRate").textContent=p.rate.toFixed(1);
+  $("rF").textContent=(f*1e5).toFixed(2);
+  var per=inertialPeriodHours(p.lat),rad=inertialRadiusKm(p.speed,p.lat);
+  $("rPeriod").textContent=isFinite(per)?per.toFixed(1):"∞";
+  $("rRadius").textContent=isFinite(rad)?Math.round(rad):"∞";
+  $("rTime").textContent=sim?sim.t.toFixed(1):"0.0";
+  $("dirNote").textContent=p.lat>2?"北半球：科氏力使運動向右偏轉，慣性圓為順時針。":
+    p.lat<-2?"南半球：科氏力使運動向左偏轉，慣性圓為逆時針。":
+    "赤道附近 f ≈ 0：幾乎無偏轉，粒子近直線運動，慣性週期趨近無限長。";
+  window.__app.state={params:p,f:f,periodHours:per,radiusKm:rad,t:sim?sim.t:0};
+}
+function draw(){
+  var cv=$("stage");if(!cv||!cv.getContext||!sim)return;
+  var ctx;try{ctx=cv.getContext("2d");}catch(e){return;}if(!ctx)return;
+  var W=cv.width,H=cv.height,p=params();
+  ctx.clearRect(0,0,W,H);ctx.font="13px system-ui";
+  var panels=[{x0:8,w:W/2-16,title:"旋轉座標系（地球）",color:"#ffb35c",inertial:false},
+              {x0:W/2+8,w:W/2-16,title:"慣性座標系（示意變換）",color:"#38bdf8",inertial:true}];
+  // scale from trail extent (both frames)
+  var ext=10,i,pt,q;
+  for(i=0;i<sim.trail.length;i++){pt=sim.trail[i];
+    ext=Math.max(ext,Math.abs(pt.x),Math.abs(pt.y));
+    q=toInertial(pt.x,pt.y,p.lat,pt.t);
+    ext=Math.max(ext,Math.abs(q.x),Math.abs(q.y));}
+  ext*=1.15;
+  panels.forEach(function(pn){
+    var cx=pn.x0+pn.w/2,cy=H/2+14,scale=Math.min(pn.w,H-70)/2/ext;
+    ctx.strokeStyle="#2a3c52";ctx.lineWidth=1;
+    ctx.strokeRect(pn.x0,34,pn.w,H-48);
+    // gridlines: choose step
+    var step=ext>400?200:ext>200?100:ext>100?50:25,g;
+    ctx.strokeStyle="#1c2a3e";
+    for(g=-Math.floor(ext/step)*step;g<=ext;g+=step){
+      ctx.beginPath();ctx.moveTo(cx+g*scale,34);ctx.lineTo(cx+g*scale,H-14);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(pn.x0,cy-g*scale);ctx.lineTo(pn.x0+pn.w,cy-g*scale);ctx.stroke();}
+    ctx.strokeStyle="#33506e";
+    ctx.beginPath();ctx.moveTo(cx,34);ctx.lineTo(cx,H-14);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(pn.x0,cy);ctx.lineTo(pn.x0+pn.w,cy);ctx.stroke();
+    ctx.fillStyle="#eaf2fb";ctx.fillText(pn.title,pn.x0+8,24);
+    ctx.fillStyle="#9db4c8";ctx.fillText("格線 "+step+" km · 東 →",pn.x0+8,H-20);
+    ctx.fillText("北 ↑",pn.x0+pn.w-42,50);
+    // trail
+    ctx.strokeStyle=pn.color;ctx.lineWidth=2.2;ctx.beginPath();
+    sim.trail.forEach(function(t,j){
+      var c=pn.inertial?toInertial(t.x,t.y,p.lat,t.t):t;
+      var xx=cx+c.x*scale,yy=cy-c.y*scale;
+      if(j===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});
+    ctx.stroke();
+    // start + current
+    ctx.fillStyle="#9db4c8";ctx.beginPath();ctx.arc(cx,cy,4,0,7);ctx.fill();
+    var cur=pn.inertial?toInertial(sim.s.x,sim.s.y,p.lat,sim.t):sim.s;
+    ctx.fillStyle="#ffffff";ctx.beginPath();
+    ctx.arc(cx+cur.x*scale,cy-cur.y*scale,5.5,0,7);ctx.fill();
+    ctx.strokeStyle=pn.color;ctx.lineWidth=2;ctx.beginPath();
+    ctx.arc(cx+cur.x*scale,cy-cur.y*scale,9,0,7);ctx.stroke();
+  });
+}
+function frame(ts){
+  if(lastTs===null)lastTs=ts;
+  var dtReal=Math.min(0.1,(ts-lastTs)/1000);lastTs=ts;
+  if(playing&&sim){
+    var p=params(),simHours=p.rate*dtReal,steps=Math.max(1,Math.round(simHours*3600/60)),i;
+    var o={lat:p.lat,Ug:p.Ug,Vg:0,dragPerDay:p.drag};
+    for(i=0;i<steps;i++){sim.s=rk4Step(sim.s,60,o);sim.t+=60/3600;
+      if(sim.trail.length===0||sim.t-sim.trail[sim.trail.length-1].t>=0.05)
+        sim.trail.push({t:sim.t,x:sim.s.x,y:sim.s.y});}
+    if(sim.trail.length>4000)sim.trail.splice(0,sim.trail.length-4000);
+    updateReadouts();draw();
+  }
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+}
+["inLat","inSpeed","inUg","inDrag"].forEach(function(id){
+  $(id).addEventListener("input",function(){
+    document.querySelectorAll("#presets button").forEach(function(b){b.classList.remove("on");});
+    reset();});});
+$("inRate").addEventListener("input",updateReadouts);
+document.querySelectorAll("#presets button").forEach(function(b){
+  b.addEventListener("click",function(){
+    document.querySelectorAll("#presets button").forEach(function(x){x.classList.remove("on");});
+    b.classList.add("on");
+    var lat=+b.getAttribute("data-lat");
+    $("inLat").value=lat;reset();});});
+$("btnPlay").addEventListener("click",function(){
+  playing=!playing;this.textContent=playing?"⏸ 暫停":"▶ 播放";
+  this.classList.toggle("on",playing);});
+$("btnReset").addEventListener("click",reset);
+window.__app={OMEGA:OMEGA,coriolisF:coriolisF,inertialPeriodHours:inertialPeriodHours,
+  inertialRadiusKm:inertialRadiusKm,simulate:simulate,rk4Step:rk4Step,toInertial:toInertial,state:null};
+reset();
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+</script>
+</body>
+</html>
